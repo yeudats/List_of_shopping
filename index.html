@@ -550,5 +550,13 @@
 
         
     </script>
+
+    <script>
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("sw.js").catch(function (error) {
+          console.log("Service worker registration failed:", error);
+        });
+      }
+    </script>
 </body>
 </html>
