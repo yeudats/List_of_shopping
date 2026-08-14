@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>קניות</title>
+    <script>
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzvZBRCfeJ9sGpLcOdjpQsaTKFXsH40keSzjloZc22vtKvLkYDkecnaLW--na_adH7cTw/exec';
+
+        // פונקציה המורצת מיד כ שהדפדפן נתקל בשורה הזו
+        (function runEarly() {
+            async function loadGroceriesFromServer() {
+                try {
+                    const response = await fetch(SCRIPT_URL);
+                    const data = await response.json();
+                    
+                    localStorage.setItem('categories', JSON.stringify(data.categories || []));
+                    localStorage.setItem('dataGroceries', JSON.stringify(data.dataGroceries || []));
+                    localStorage.setItem('dataCategories', JSON.stringify(data.dataCategories || []));
+                    localStorage.setItem('groceries', JSON.stringify(data.groceries || []));
+                    localStorage.setItem('urgentGroceries', JSON.stringify(data.urgentGroceries || []));
+                    localStorage.setItem('checkedGroceries', JSON.stringify(data.checkedGroceries || []));
+                    
+                } catch (error) {
+                    console.error('שגיאה בטעינת הנתונים:', error);
+                }
+            }
+
+            loadGroceriesFromServer();
+        })();
+    </script>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(
+                135deg,
+                rgb(200, 130, 100) 0%,
+                rgb(200, 140, 100) 50%,
+                rgb(200, 150, 0) 100%
+                );
+            background-repeat: no-repeat;
+            background-size: cover;
+            min-height: 100vh;
+            color: rgb(40, 40, 40);
+            margin: 0;
+            padding: 0;
+            display: flex;
+            text-align: center;
+            align-items: center;
+            flex-direction: column;
+            direction: rtl;
+            position: relative;
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+
+        #table {
+            width: 60%;
+            table-layout: fixed;
+            border-spacing: 0 5px;
+            margin-bottom: 8rem;
+        }
+
+        .row {
+            padding: 10px 0;
+            margin: 5px 0;
+            display: flex;
+            background-color: rgb(100, 250, 130);
+            overflow: hidden;
+        }
+
+        .check {
+            width: 10%;
+            text-align: center;
+        }
+        
+        .grocery {
+            width: 90%;
+            text-align: right;
+        }
+
+        
+        .home-buttons {
+            display: flex;
+            flex-direction: column;
+            height: 6rem;
+            width: 10rem;
+            margin: 1rem;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+        }
+        
+        .addOrDel-button {
+            height: 2.5rem;
+            width: 10rem;
+            margin-bottom: 1rem;
+            font-size: 1.5rem;
+            background-color: #000000;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .move-buttons {
+            display: flex;
+            justify-content: space-between;
+            height: 2.5rem;
+            width: 10rem;
+        }
+
+        .move-button {
+            height: 2.5rem;
+            width: 4.5rem;
+            background-color: #000000;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            
+        }
+
+
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(3px);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .modal-overlay.active {
+            display: flex;
+            opacity: 1;
+        }
+        .modal-content {
+            background-color: white;
+            height: 60%;
+            width: 40%;
+            min-width: 17rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            border-radius: 12px;
+            transform: scale(0.9);
+            transition: transform 0.3s ease;
+        }
+        .modal-overlay.active .modal-content {
+            transform: scale(1);
+        }
+
+        .newGroceryInput, .newGroceryCategory {
+            margin-bottom: 20px;
+            border: 1px solid #ccc;
+            border-radius: 10px;
+            padding: 0 10px;
+        }
+        
+        .newGroceryInput:focus, .newGroceryCategory:focus {
+            outline: none;
+            border-color: #4CAF50;
+        }
+
+        .addInOverlyButton {
+            height: 10%;
+            width: 50%;
+            margin-top: 20px;
+            margin-bottom: 50px;
+            font-size: 18px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        
+        .addError {
+            border-color: tomato !important;
+        }
+
+        .urgent {
+            font-weight: 900;
+            color: rgb(245, 46, 12);
+        }
+    </style>
+</head>
+<body>
+    <h1>רשימת מוצרים של משפחת צבע</h1>
+    <div id="table"></div>
+
+    
+    <div class="home-buttons">
+        <button class="addOrDel-button"></button>
+        <div class="move-buttons">
+            <button class="move-button" onclick="moveUp()">למעלה</button>
+            <button class="move-button" onclick="moveDown()">למטה</button>
+        </div>
+    </div>
+
+    <div id="newGrocery-modal" class="modal-overlay" onclick="closeSetNewGrocery()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <h2>הוספת מוצר</h2>
+            <input
+                type="text"
+                class="newGroceryInput"
+                id="newGroceryInput"
+                placeholder="שם המוצר"
+                style="width: 80%; height: 10%;"
+                oninput="
+                    this.classList.remove('addError'); 
+                    if (JSON.parse(localStorage.getItem('groceries'))
+                    .includes(this.value.trim())) { 
+                        this.classList.add('addError'); 
+                    };
+
+                    if (JSON.parse(localStorage.getItem('dataGroceries'))
+                    .includes(this.value.trim())) {
+                        document.getElementsByClassName('newGroceryCategory')[0].value = 
+                            JSON.parse(localStorage.getItem('dataCategories'))[
+                                JSON.parse(localStorage.getItem('dataGroceries'))
+                                .indexOf(this.value.trim())
+                            ];
+                        document.getElementsByClassName('newGroceryCategory')[0].classList.remove('addError');
+                        document.getElementsByClassName('newGroceryCategory')[0].disabled = true;
+                    } else {
+                        document.getElementsByClassName('newGroceryCategory')[0].value = 'default';
+                        document.getElementsByClassName('newGroceryCategory')[0].disabled = false;
+
+                    }
+                    "
+            ></input>
+
+            <select class="newGroceryCategory" id="newGroceryCategory" onchange="this.classList.remove('addError')" style="width: 70%; height: 10%;"></select>
+
+            <div id="urgent-section">
+                <label style="font-size: 18px;">
+                    <input type="checkbox" id="urgent-checkbox"/>
+                    דחוף
+                </label>
+            </div>
+
+            <button
+                class="addInOverlyButton"
+                style="background: #4ade80"
+                onclick="addGrocery();"
+            >
+                הוסף
+            </button>
+        </div>
+    </div>
+    <script>
+        let isSavingData = false;
+
+        document.addEventListener("DOMContentLoaded", function() {
+            fetchGroceries()
+            
+            if (JSON.parse(localStorage.getItem('checkedGroceries')).length > 0) {
+                change_addOrDel_button('מחיקת מוצר');
+            }
+            else {
+                change_addOrDel_button('הוספת מוצר');
+            }
+
+            const newGroceryCategory = document.getElementsByClassName("newGroceryCategory")[0]
+            newGroceryCategory.innerHTML = null;
+            newGroceryCategory.innerHTML = `<option value="default">בחר קטגוריה</option>` + JSON.parse(localStorage.getItem('categories')).map(category => `<option value="${category}">${category}</option>`).join('');
+        
+
+            window.addEventListener('beforeunload', function (e) {
+                if (isSavingData) {
+                    // מונע את סגירת החלון/רענון באופן מיידי
+                    e.preventDefault();
+                    // דרוש בדפדפנים ישנים יותר
+                    e.returnValue = 'הנתונים עדיין נשמרים, האם אתה בטוח שברצונך לצאת?';
+                }
+            });
+        });
+
+        
+
+        async function saveGroceriesToServer() {
+            isSavingData = true;
+
+            const currentState = {
+                categories: JSON.parse(localStorage.getItem('categories')) || [],
+                dataGroceries: JSON.parse(localStorage.getItem('dataGroceries')) || [],
+                dataCategories: JSON.parse(localStorage.getItem('dataCategories')) || [],
+                groceries: JSON.parse(localStorage.getItem('groceries')) || [],
+                urgentGroceries: JSON.parse(localStorage.getItem('urgentGroceries')) || [],
+                checkedGroceries: JSON.parse(localStorage.getItem('checkedGroceries')) || []
+            };
+
+            try {
+                await fetch(SCRIPT_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'updateAll',
+                        data: currentState
+                    }),
+                    // חשוב: לא להשתמש ב-headers כמו application/json כי גוגל חוסם בקשות CORS מורכבות ללא הגדרות נוספות
+                    // שליחה כ-text פשוט עובדת חלק מול Google Apps Script
+                });
+                console.log('הנתונים נשמרו בהצלחה בשיטס!');
+            } catch (error) {
+                console.error('שגיאה בשמירת הנתונים:', error);
+            } finally {
+                isSavingData = false;
+            }
+        }
+
+
+        function fetchGroceries() {
+            const tableBody = document.getElementById('table');
+            tableBody.innerHTML = null;
+
+            if (JSON.parse(localStorage.getItem('groceries')).length == 0) tableBody.innerText = 'אין מוצרים ברשימה'
+            
+            const sortedGroceries = sortGroceries(JSON.parse(localStorage.getItem('groceries')) || []);
+            sortedGroceries.forEach(grocery => {
+                const row = document.createElement('div');
+                row.className = 'row';
+                if (JSON.parse(localStorage.getItem('urgentGroceries')).includes(grocery)) row.classList.add('urgent')
+                
+                row.addEventListener('click', function() {
+                    const checkbox = this.querySelector('.check');
+                    if (!checkbox) return;
+                    if (event.target == checkbox) return;
+                    const checkedGroceries = JSON.parse(localStorage.getItem('checkedGroceries')) || [];
+
+                    if (!checkbox.checked) {
+                        checkedGroceries.push(grocery);
+                        localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
+                        
+                        change_addOrDel_button('מחיקת מוצר');
+                    } else {
+                        const index = checkedGroceries.indexOf(grocery);
+                        if (index > -1) {
+                            if (checkedGroceries.length <= 1) {
+                                change_addOrDel_button('הוספת מוצר');
+                            }
+                            checkedGroceries.splice(index, 1);
+                            localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
+                        }
+                    }
+
+                    checkbox.checked = !checkbox.checked;
+                    saveGroceriesToServer();
+                });
+
+                let check = document.createElement('input');
+                check.className = 'check';
+                check.type = 'checkbox';
+
+                if (JSON.parse(localStorage.getItem('checkedGroceries')).includes(grocery)) check.checked = true;
+
+                check.addEventListener('click', function() {
+                    const checkedGroceries = JSON.parse(localStorage.getItem('checkedGroceries')) || [];
+
+                    if (this.checked) {
+                        checkedGroceries.push(grocery);
+                        localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
+                        change_addOrDel_button('מחיקת מוצר');
+                    } else {
+                        const index = checkedGroceries.indexOf(grocery);
+                        if (index > -1) {
+                            if (checkedGroceries.length <= 1) {
+                                change_addOrDel_button('הוספת מוצר');
+                            }
+                            checkedGroceries.splice(index, 1);
+                            localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
+                        }
+                    }
+
+                    saveGroceriesToServer();
+                })
+
+                row.appendChild(check);
+
+                let groceryDiv = document.createElement('div');
+                groceryDiv.className = 'grocery';
+                groceryDiv.textContent = grocery;
+                row.appendChild(groceryDiv);
+
+                tableBody.appendChild(row);
+            });
+
+            JSON.parse(localStorage.getItem('checkedGroceries')).forEach(checkedGrocery => {
+                    const checkboxes = document.querySelectorAll('.check');
+                    checkboxes.forEach(checkbox => {
+                        const row = checkbox.closest('.row');
+                        const groceryDiv = row.querySelector('.grocery');
+                        if (groceryDiv && groceryDiv.textContent === checkedGrocery) {
+                            checkbox.checked = true;
+                        }
+                    });
+                });
+            return
+        }
+
+        function addGrocery() {
+            const newGroceryName = document.getElementsByClassName("newGroceryInput")[0];
+            const newGroceryCategorySelected = document.getElementsByClassName("newGroceryCategory")[0];
+            const newGroceryUrgent = document.getElementById("urgent-checkbox");
+
+            if (JSON.parse(localStorage.getItem('groceries')).includes(newGroceryName.value.trim())) {
+                newGroceryName.classList.add('addError');
+                return;
+            }
+
+            if (newGroceryName && newGroceryCategorySelected && newGroceryUrgent) {
+                if (newGroceryName.value.trim() && newGroceryCategorySelected.value != 'default') {
+                    const groceries = JSON.parse(localStorage.getItem('groceries')) || [];
+                    groceries.push(newGroceryName.value.trim());
+                    localStorage.setItem('groceries', JSON.stringify(groceries));
+                    
+                    if (newGroceryUrgent.checked) {
+                        const urgentGroceries = JSON.parse(localStorage.getItem('urgentGroceries'));
+                        urgentGroceries.push(newGroceryName.value.trim())
+                        localStorage.setItem('urgentGroceries', JSON.stringify(urgentGroceries))
+                    }
+
+                    const dataGroceries = JSON.parse(localStorage.getItem('dataGroceries'));
+                    if (!dataGroceries.includes(newGroceryName.value.trim())) {
+                        dataGroceries.push(newGroceryName.value.trim());
+                        localStorage.setItem('dataGroceries', JSON.stringify(dataGroceries));
+
+                        const dataCategories = JSON.parse(localStorage.getItem('dataCategories'));
+                        dataCategories.push(newGroceryCategorySelected.value)
+                        localStorage.setItem('dataCategories', JSON.stringify(dataCategories));
+                    }
+
+                    saveGroceriesToServer();
+                    fetchGroceries();
+                    closeSetNewGrocery();
+                }
+
+                else {
+                    if (!newGroceryName.value.trim()) {
+                        newGroceryName.classList.add('addError');
+                    }
+
+                    if (newGroceryCategorySelected.value == 'default') {
+                        newGroceryCategorySelected.classList.add('addError');
+                    }
+                }
+            }
+        }
+
+        function delGrocery() {
+            JSON.parse(localStorage.getItem('checkedGroceries')).forEach(checkedGrocerie => {
+                const groceries = JSON.parse(localStorage.getItem('groceries')) || [];
+                const index = groceries.indexOf(checkedGrocerie);
+                if (index !== -1) {
+                    groceries.splice(index, 1);
+                    localStorage.setItem('groceries', JSON.stringify(groceries));
+                }
+
+                const urgentGroceries = JSON.parse(localStorage.getItem('urgentGroceries'));
+                const index1 = urgentGroceries.indexOf(checkedGrocerie);
+                if (index1 !== -1) {
+                    urgentGroceries.splice(index1, 1);
+                    localStorage.setItem('urgentGroceries', JSON.stringify(urgentGroceries));
+                }
+            })
+            localStorage.setItem('checkedGroceries', JSON.stringify([]));
+
+            saveGroceriesToServer();
+            fetchGroceries()
+
+            change_addOrDel_button('הוספת מוצר');
+        }
+
+        function change_addOrDel_button(text) {
+            const btn = document.getElementsByClassName('addOrDel-button')[0];
+            btn.innerHTML = text;
+            btn.onclick =  function() {text == 'הוספת מוצר' ? setNewGrocery() : delGrocery()};
+        }
+
+        function setNewGrocery() {
+            document.getElementById("newGrocery-modal").classList.add("active");
+        }
+
+        function closeSetNewGrocery() {
+            document.getElementById("newGrocery-modal").classList.remove("active");
+            const newGroceryName = document.getElementsByClassName("newGroceryInput")[0];
+            const newGroceryCategorySelected = document.getElementsByClassName("newGroceryCategory")[0];
+            const newGroceryUrgent = document.getElementById("urgent-checkbox");
+
+            newGroceryName.value = '';
+            newGroceryName.classList.remove('addError')
+            newGroceryCategorySelected.value = 'default';
+            newGroceryCategorySelected.classList.remove('addError')
+            newGroceryCategorySelected.disabled = false;
+            newGroceryUrgent.checked = false;
+        }
+
+        function sortGroceries(groceriesArray) {
+            const dataGroceries = JSON.parse(localStorage.getItem('dataGroceries')) || [];
+            const dataCategories = JSON.parse(localStorage.getItem('dataCategories')) || [];
+            const categories = JSON.parse(localStorage.getItem('categories')) || [];
+            const urgentGroceries = JSON.parse(localStorage.getItem('urgentGroceries')) || [];
+
+            return groceriesArray.sort((a, b) => {
+                const isAUrgent = urgentGroceries.includes(a);
+                const isBUrgent = urgentGroceries.includes(b);
+
+                // תנאי 1: דחופים מופיעים ראשונים
+                if (isAUrgent && !isBUrgent) return -1;
+                if (!isAUrgent && isBUrgent) return 1;
+
+                // תנאי 2: מיון לפי סדר הקטגוריות במערך הראשי
+                const indexAInHistory = dataGroceries.indexOf(a);
+                const indexBInHistory = dataGroceries.indexOf(b);
+                
+                const catA = indexAInHistory !== -1 ? dataCategories[indexAInHistory] : '';
+                const catB = indexBInHistory !== -1 ? dataCategories[indexBInHistory] : '';
+
+                let weightA = categories.indexOf(catA);
+                let weightB = categories.indexOf(catB);
+
+                // אם לא נמצאה קטגוריה, נדחוף לסוף הרשימה
+                if (weightA === -1) weightA = 999;
+                if (weightB === -1) weightB = 999;
+
+                if (weightA !== weightB) {
+                    return weightA - weightB; // מיון לפי סדר הקטגוריה
+                }
+
+                // תנאי 3: אם שניהם באותה רמת דחיפות ובאותה קטגוריה - מיון אלפביתי
+                return a.localeCompare(b, 'he');
+            });
+        }
+
+        function moveUp() {
+            // להוזיז חלק את הדף עד הסוף למעלה
+            window.scrollTo({top: 0, behavior: 'smooth'});
+        }
+
+        function moveDown() {
+            // להוזיז חלק את הדף עד הסוף למטה
+            window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
+        }
+
+        
+    </script>
+</body>
+</html>
