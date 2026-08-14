@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>קניות</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#c88c64">
     <script>
         const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzvZBRCfeJ9sGpLcOdjpQsaTKFXsH40keSzjloZc22vtKvLkYDkecnaLW--na_adH7cTw/exec';
 
@@ -212,6 +214,9 @@
                 class="newGroceryInput"
                 id="newGroceryInput"
                 placeholder="שם המוצר"
+                spellcheck="false"
+                autocomplete="off"
+                autocorrect="off"
                 style="width: 80%; height: 10%;"
                 oninput="
                     this.classList.remove('addError'); 
@@ -259,6 +264,7 @@
         let isSavingData = false;
 
         document.addEventListener("DOMContentLoaded", function() {
+
             fetchGroceries()
             
             if (JSON.parse(localStorage.getItem('checkedGroceries')).length > 0) {
@@ -268,10 +274,20 @@
                 change_addOrDel_button('הוספת מוצר');
             }
 
+
             const newGroceryCategory = document.getElementsByClassName("newGroceryCategory")[0]
             newGroceryCategory.innerHTML = null;
             newGroceryCategory.innerHTML = `<option value="default">בחר קטגוריה</option>` + JSON.parse(localStorage.getItem('categories')).map(category => `<option value="${category}">${category}</option>`).join('');
         
+
+            document.getElementById('newGrocery-modal').addEventListener('keydown', function(event) {
+                // בודק אם המקש שנלחץ הוא אנטר
+                if (event.key === 'Enter') {
+                    event.preventDefault(); // מונע התנהגות ברירת מחדל של הדפדפן (כמו ריענון עמוד או פתיחת תפריטים)
+                    addGrocery(); // מפעיל את פונקציית השמירה שלך
+                }
+            });
+
 
             window.addEventListener('beforeunload', function (e) {
                 if (isSavingData) {
@@ -436,9 +452,13 @@
                         localStorage.setItem('dataCategories', JSON.stringify(dataCategories));
                     }
 
+                    const addedItemName = newGroceryName.value.trim();
+
                     saveGroceriesToServer();
                     fetchGroceries();
                     closeSetNewGrocery();
+
+                    scrollToGrocery(addedItemName);
                 }
 
                 else {
@@ -548,6 +568,37 @@
             window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
         }
 
+        function scrollToGrocery(groceryName) {
+            // ממתינים רגע קט כדי לוודא שה-HTML החדש של הרשימה (fetchGroceries) הספיק להתרנדר
+            setTimeout(() => {
+                const rows = document.querySelectorAll('.row');
+                
+                for (let row of rows) {
+                    const groceryDiv = row.querySelector('.grocery');
+                    
+                    console.log(groceryName)
+                    // חיפוש השורה שבה מופיע שם המוצר החדש
+                    if (groceryDiv && groceryDiv.textContent === groceryName) {
+                        
+                        // 1. גלילה חלקה למיקום המוצר, כך שיופיע באמצע המסך
+                        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        
+                        // 2. אפקט הבהוב - צביעת הרקע בצהוב וחזרה לירוק המקורי
+                        const originalBg = row.style.backgroundColor;
+                        row.style.transition = 'background-color 0.4s ease';
+                        row.style.backgroundColor = '#ffeb3b'; // צבע צהוב
+                        
+                        setTimeout(() => {
+                            row.style.backgroundColor = originalBg; 
+                            // ניקוי אפקט המעבר לאחר שהסתיים
+                            setTimeout(() => row.style.transition = '', 400); 
+                        }, 1000);
+                        
+                        break; // מצאנו את המוצר, אפשר לעצור את הלולאה
+                    }
+                }
+            }, 100); // השהייה של 100 מילישניות
+        }
         
     </script>
 
