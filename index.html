@@ -304,17 +304,17 @@
             }
         }
 
-        async function saveGroceriesToServer() {
+        async function saveGroceriesToServer(state, groceries, categories, urgentGroceries, checkedGroceries) {
+            console.log('שומר נתונים לשרת...');
             isSavingData = true;
 
             const currentState = {
-                categories: JSON.parse(localStorage.getItem('categories')) || [],
-                dataGroceries: JSON.parse(localStorage.getItem('dataGroceries')) || [],
-                dataCategories: JSON.parse(localStorage.getItem('dataCategories')) || [],
-                groceries: JSON.parse(localStorage.getItem('groceries')) || [],
-                urgentGroceries: JSON.parse(localStorage.getItem('urgentGroceries')) || [],
-                checkedGroceries: JSON.parse(localStorage.getItem('checkedGroceries')) || []
+                groceries: groceries || '',
+                categories: categories || '',
+                urgentGroceries: urgentGroceries || '',
+                checkedGroceries: checkedGroceries || []
             };
+            console.log('נתונים שנשלחים לשרת:', currentState);
 
             try {
                 await fetch(SCRIPT_URL, {
@@ -322,7 +322,7 @@
                     cache: 'no-store',
                     redirect: 'follow',
                     body: JSON.stringify({
-                        action: 'updateAll',
+                        action: state,
                         data: currentState
                     }),
                 });
@@ -399,7 +399,7 @@
             
             localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
             updateButtonState();
-            saveGroceriesToServer();
+            saveGroceriesToServer('checked', null, null, null, [isChecked? 'push' : 'pop', grocery]);
         }
 
         function addGrocery() {
@@ -436,7 +436,7 @@
 
                     const addedItemName = newGroceryName.value.trim();
 
-                    saveGroceriesToServer();
+                    saveGroceriesToServer('add', newGroceryName.value.trim(), newGroceryCategorySelected.value, newGroceryUrgent.checked? newGroceryName.value.trim() : null, null);
                     fetchGroceries();
                     closeSetNewGrocery();
 
@@ -469,7 +469,7 @@
             localStorage.setItem('urgentGroceries', JSON.stringify(urgentGroceries));
             localStorage.setItem('checkedGroceries', JSON.stringify([]));
 
-            saveGroceriesToServer();
+            saveGroceriesToServer('del', checkedGroceries, null, null, null);
             fetchGroceries();
             updateButtonState();
         }
@@ -564,6 +564,13 @@
 
         async function loadGroceriesFromServer() {
             if (isLoadingData) return;
+            
+            // whit for seve data to server to finish before loading new data
+            while (isSavingData) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+
+            
             console.log('טוען נתונים מהשרת...');
             isLoadingData = true;
             try {
