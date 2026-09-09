@@ -9,11 +9,14 @@
     <script>
         const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzvZBRCfeJ9sGpLcOdjpQsaTKFXsH40keSzjloZc22vtKvLkYDkecnaLW--na_adH7cTw/exec';
         let isSavingData = false;
+        let isLoadingData = false;
 
         // טעינה ראשונית וסנכרון רציף
         (function runEarly() {
             async function loadGroceriesFromServer() {
-                
+                if (isLoadingData) return;
+                console.log('טוען נתונים מהשרת...');
+                isLoadingData = true;
                 try {
                     const urlWithTime = SCRIPT_URL + '?t=' + new Date().getTime();
                     const response = await fetch(urlWithTime, { 
@@ -38,7 +41,8 @@
                 } catch (error) {
                     console.error('שגיאה בטעינת הנתונים:', error);
                 }
-                
+                isLoadingData = false;
+                console.log('הנתונים נטענו בהצלחה מהשרת!');
             }
 
             loadGroceriesFromServer();
@@ -203,7 +207,7 @@
         }
     </style>
 </head>
-<body>
+<body onclick="loadGroceriesFromServer();">
     <h1>רשימת מוצרים של משפחת צבע</h1>
     <div id="table"></div>
 
@@ -216,7 +220,7 @@
     </div>
 
     <div id="newGrocery-modal" class="modal-overlay" onclick="closeSetNewGrocery()">
-        <div class="modal-content" onclick="event.stopPropagation()">
+        <div class="modal-content" onclick="event.stopPropagation(); loadGroceriesFromServer();">
             <h2>הוספת מוצר</h2>
             <input
                 type="text"
@@ -290,41 +294,6 @@
                 }
             });
 
-            // מנגנון Polling שקט לריענון אוטומטי מהשרת
-            setInterval(async () => {
-                if (isSavingData) return; // לא לבדוק עדכונים בזמן שמירה כדי למנוע התנגשויות מקומיות
-                try {
-                    const urlWithTime = SCRIPT_URL + '?t=' + new Date().getTime();
-                    const response = await fetch(urlWithTime, { 
-                        method: 'GET',
-                        cache: 'no-store',
-                        redirect: 'follow' // מוודא שהדפדפן תמיד מתחיל מחדש מה-exec ומקבל הפניה טרייה
-                    });
-                    const data = await response.json();
-                    
-                    const oldGroceries = localStorage.getItem('groceries');
-                    const newGroceries = JSON.stringify(data.groceries || []);
-                    const oldChecked = localStorage.getItem('checkedGroceries');
-                    const newChecked = JSON.stringify(data.checkedGroceries || []);
-                    const oldUrgent = localStorage.getItem('urgentGroceries');
-                    const newUrgent = JSON.stringify(data.urgentGroceries || []);
-
-                    // מעדכנים את ה-DOM רק אם באמת היה שינוי
-                    if (oldGroceries !== newGroceries || oldChecked !== newChecked || oldUrgent !== newUrgent) {
-                        localStorage.setItem('categories', JSON.stringify(data.categories || []));
-                        localStorage.setItem('dataGroceries', JSON.stringify(data.dataGroceries || []));
-                        localStorage.setItem('dataCategories', JSON.stringify(data.dataCategories || []));
-                        localStorage.setItem('groceries', newGroceries);
-                        localStorage.setItem('urgentGroceries', newUrgent);
-                        localStorage.setItem('checkedGroceries', newChecked);
-                        
-                        fetchGroceries();
-                        updateButtonState();
-                    }
-                } catch(e) { 
-                    console.error('שגיאה בסנכרון מול השרת:', e); 
-                }
-            }, 3000); // בדיקה כל 3 שניות (עובד מהר בזכות ה-CacheService בשרת)
         });
 
         function updateButtonState() {
@@ -591,6 +560,38 @@
                     }
                 }
             }, 100);
+        }
+
+        async function loadGroceriesFromServer() {
+            if (isLoadingData) return;
+            console.log('טוען נתונים מהשרת...');
+            isLoadingData = true;
+            try {
+                const urlWithTime = SCRIPT_URL + '?t=' + new Date().getTime();
+                const response = await fetch(urlWithTime, { 
+                    method: 'GET',
+                    cache: 'no-store',
+                    redirect: 'follow' // מוודא שהדפדפן תמיד מתחיל מחדש מה-exec ומקבל הפניה טרייה
+                });
+                const data = await response.json();
+                
+                localStorage.setItem('categories', JSON.stringify(data.categories || []));
+                localStorage.setItem('dataGroceries', JSON.stringify(data.dataGroceries || []));
+                localStorage.setItem('dataCategories', JSON.stringify(data.dataCategories || []));
+                localStorage.setItem('groceries', JSON.stringify(data.groceries || []));
+                localStorage.setItem('urgentGroceries', JSON.stringify(data.urgentGroceries || []));
+                localStorage.setItem('checkedGroceries', JSON.stringify(data.checkedGroceries || []));
+                
+                if (typeof fetchGroceries === 'function') {
+                    fetchGroceries();
+                    updateButtonState();
+                }
+
+            } catch (error) {
+                console.error('שגיאה בטעינת הנתונים:', error);
+            }
+            isLoadingData = false;
+            console.log('הנתונים נטענו בהצלחה מהשרת!');
         }
     </script>
 
