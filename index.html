@@ -1,19 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="he" dir="rtl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>קניות</title>
+    <title>קניות - משפחת צבע</title>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#c88c64">
     <script>
         const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzvZBRCfeJ9sGpLcOdjpQsaTKFXsH40keSzjloZc22vtKvLkYDkecnaLW--na_adH7cTw/exec';
+        let isSavingData = false;
 
-        // פונקציה המורצת מיד כ שהדפדפן נתקל בשורה הזו
+        // טעינה ראשונית וסנכרון רציף
         (function runEarly() {
             async function loadGroceriesFromServer() {
+                
                 try {
-                    const response = await fetch(SCRIPT_URL);
+                    const urlWithTime = SCRIPT_URL + '?t=' + new Date().getTime();
+                    const response = await fetch(urlWithTime, { cache: 'no-store' });
                     const data = await response.json();
                     
                     localStorage.setItem('categories', JSON.stringify(data.categories || []));
@@ -23,9 +26,15 @@
                     localStorage.setItem('urgentGroceries', JSON.stringify(data.urgentGroceries || []));
                     localStorage.setItem('checkedGroceries', JSON.stringify(data.checkedGroceries || []));
                     
+                    if (typeof fetchGroceries === 'function') {
+                        fetchGroceries();
+                        updateButtonState();
+                    }
+
                 } catch (error) {
                     console.error('שגיאה בטעינת הנתונים:', error);
                 }
+                
             }
 
             loadGroceriesFromServer();
@@ -80,7 +89,6 @@
             width: 90%;
             text-align: right;
         }
-
         
         .home-buttons {
             display: flex;
@@ -120,9 +128,7 @@
             border: none;
             border-radius: 5px;
             cursor: pointer;
-            
         }
-
 
         .modal-overlay {
             display: none;
@@ -197,7 +203,6 @@
     <h1>רשימת מוצרים של משפחת צבע</h1>
     <div id="table"></div>
 
-    
     <div class="home-buttons">
         <button class="addOrDel-button"></button>
         <div class="move-buttons">
@@ -220,26 +225,23 @@
                 style="width: 80%; height: 10%;"
                 oninput="
                     this.classList.remove('addError'); 
-                    if (JSON.parse(localStorage.getItem('groceries'))
-                    .includes(this.value.trim())) { 
+                    if (JSON.parse(localStorage.getItem('groceries') || '[]').includes(this.value.trim())) { 
                         this.classList.add('addError'); 
                     };
 
-                    if (JSON.parse(localStorage.getItem('dataGroceries'))
-                    .includes(this.value.trim())) {
+                    const dataGroceries = JSON.parse(localStorage.getItem('dataGroceries') || '[]');
+                    const dataCategories = JSON.parse(localStorage.getItem('dataCategories') || '[]');
+                    
+                    if (dataGroceries.includes(this.value.trim())) {
                         document.getElementsByClassName('newGroceryCategory')[0].value = 
-                            JSON.parse(localStorage.getItem('dataCategories'))[
-                                JSON.parse(localStorage.getItem('dataGroceries'))
-                                .indexOf(this.value.trim())
-                            ];
+                            dataCategories[dataGroceries.indexOf(this.value.trim())];
                         document.getElementsByClassName('newGroceryCategory')[0].classList.remove('addError');
                         document.getElementsByClassName('newGroceryCategory')[0].disabled = true;
                     } else {
                         document.getElementsByClassName('newGroceryCategory')[0].value = 'default';
                         document.getElementsByClassName('newGroceryCategory')[0].disabled = false;
-
                     }
-                    "
+                "
             ></input>
 
             <select class="newGroceryCategory" id="newGroceryCategory" onchange="this.classList.remove('addError')" style="width: 70%; height: 10%;"></select>
@@ -261,45 +263,69 @@
         </div>
     </div>
     <script>
-        let isSavingData = false;
-
         document.addEventListener("DOMContentLoaded", function() {
+            fetchGroceries();
+            updateButtonState();
 
-            fetchGroceries()
-            
-            if (JSON.parse(localStorage.getItem('checkedGroceries')).length > 0) {
-                change_addOrDel_button('מחיקת מוצר');
-            }
-            else {
-                change_addOrDel_button('הוספת מוצר');
-            }
-
-
-            const newGroceryCategory = document.getElementsByClassName("newGroceryCategory")[0]
-            newGroceryCategory.innerHTML = null;
-            newGroceryCategory.innerHTML = `<option value="default">בחר קטגוריה</option>` + JSON.parse(localStorage.getItem('categories')).map(category => `<option value="${category}">${category}</option>`).join('');
-        
+            const newGroceryCategory = document.getElementsByClassName("newGroceryCategory")[0];
+            const categories = JSON.parse(localStorage.getItem('categories') || '[]');
+            newGroceryCategory.innerHTML = `<option value="default">בחר קטגוריה</option>` + 
+                categories.map(category => `<option value="${category}">${category}</option>`).join('');
 
             document.getElementById('newGrocery-modal').addEventListener('keydown', function(event) {
-                // בודק אם המקש שנלחץ הוא אנטר
                 if (event.key === 'Enter') {
-                    event.preventDefault(); // מונע התנהגות ברירת מחדל של הדפדפן (כמו ריענון עמוד או פתיחת תפריטים)
-                    addGrocery(); // מפעיל את פונקציית השמירה שלך
+                    event.preventDefault();
+                    addGrocery();
                 }
             });
-
 
             window.addEventListener('beforeunload', function (e) {
                 if (isSavingData) {
-                    // מונע את סגירת החלון/רענון באופן מיידי
                     e.preventDefault();
-                    // דרוש בדפדפנים ישנים יותר
                     e.returnValue = 'הנתונים עדיין נשמרים, האם אתה בטוח שברצונך לצאת?';
                 }
             });
+
+            // מנגנון Polling שקט לריענון אוטומטי מהשרת
+            setInterval(async () => {
+                if (isSavingData) return; // לא לבדוק עדכונים בזמן שמירה כדי למנוע התנגשויות מקומיות
+                try {
+                    const urlWithTime = SCRIPT_URL + '?t=' + new Date().getTime();
+                    const response = await fetch(urlWithTime, { cache: 'no-store' });
+                    const data = await response.json();
+                    
+                    const oldGroceries = localStorage.getItem('groceries');
+                    const newGroceries = JSON.stringify(data.groceries || []);
+                    const oldChecked = localStorage.getItem('checkedGroceries');
+                    const newChecked = JSON.stringify(data.checkedGroceries || []);
+                    const oldUrgent = localStorage.getItem('urgentGroceries');
+                    const newUrgent = JSON.stringify(data.urgentGroceries || []);
+
+                    // מעדכנים את ה-DOM רק אם באמת היה שינוי
+                    if (oldGroceries !== newGroceries || oldChecked !== newChecked || oldUrgent !== newUrgent) {
+                        localStorage.setItem('categories', JSON.stringify(data.categories || []));
+                        localStorage.setItem('dataGroceries', JSON.stringify(data.dataGroceries || []));
+                        localStorage.setItem('dataCategories', JSON.stringify(data.dataCategories || []));
+                        localStorage.setItem('groceries', newGroceries);
+                        localStorage.setItem('urgentGroceries', newUrgent);
+                        localStorage.setItem('checkedGroceries', newChecked);
+                        
+                        fetchGroceries();
+                        updateButtonState();
+                    }
+                } catch(e) { 
+                    console.error('שגיאה בסנכרון מול השרת:', e); 
+                }
+            }, 3000); // בדיקה כל 3 שניות (עובד מהר בזכות ה-CacheService בשרת)
         });
 
-        
+        function updateButtonState() {
+            if (JSON.parse(localStorage.getItem('checkedGroceries') || '[]').length > 0) {
+                change_addOrDel_button('מחיקת מוצר');
+            } else {
+                change_addOrDel_button('הוספת מוצר');
+            }
+        }
 
         async function saveGroceriesToServer() {
             isSavingData = true;
@@ -320,8 +346,6 @@
                         action: 'updateAll',
                         data: currentState
                     }),
-                    // חשוב: לא להשתמש ב-headers כמו application/json כי גוגל חוסם בקשות CORS מורכבות ללא הגדרות נוספות
-                    // שליחה כ-text פשוט עובדת חלק מול Google Apps Script
                 });
                 console.log('הנתונים נשמרו בהצלחה בשיטס!');
             } catch (error) {
@@ -331,71 +355,44 @@
             }
         }
 
-
         function fetchGroceries() {
             const tableBody = document.getElementById('table');
             tableBody.innerHTML = null;
 
-            if (JSON.parse(localStorage.getItem('groceries')).length == 0) tableBody.innerText = 'אין מוצרים ברשימה'
+            const groceriesArray = JSON.parse(localStorage.getItem('groceries') || '[]');
+            if (groceriesArray.length == 0) {
+                tableBody.innerText = 'אין מוצרים ברשימה';
+                return;
+            }
             
-            const sortedGroceries = sortGroceries(JSON.parse(localStorage.getItem('groceries')) || []);
+            const sortedGroceries = sortGroceries(groceriesArray);
             sortedGroceries.forEach(grocery => {
                 const row = document.createElement('div');
                 row.className = 'row';
-                if (JSON.parse(localStorage.getItem('urgentGroceries')).includes(grocery)) row.classList.add('urgent')
+                if (JSON.parse(localStorage.getItem('urgentGroceries') || '[]').includes(grocery)) {
+                    row.classList.add('urgent');
+                }
                 
-                row.addEventListener('click', function() {
+                row.addEventListener('click', function(event) {
                     const checkbox = this.querySelector('.check');
                     if (!checkbox) return;
                     if (event.target == checkbox) return;
-                    const checkedGroceries = JSON.parse(localStorage.getItem('checkedGroceries')) || [];
-
-                    if (!checkbox.checked) {
-                        checkedGroceries.push(grocery);
-                        localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
-                        
-                        change_addOrDel_button('מחיקת מוצר');
-                    } else {
-                        const index = checkedGroceries.indexOf(grocery);
-                        if (index > -1) {
-                            if (checkedGroceries.length <= 1) {
-                                change_addOrDel_button('הוספת מוצר');
-                            }
-                            checkedGroceries.splice(index, 1);
-                            localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
-                        }
-                    }
-
+                    
                     checkbox.checked = !checkbox.checked;
-                    saveGroceriesToServer();
+                    toggleCheckedState(grocery, checkbox.checked);
                 });
 
                 let check = document.createElement('input');
                 check.className = 'check';
                 check.type = 'checkbox';
 
-                if (JSON.parse(localStorage.getItem('checkedGroceries')).includes(grocery)) check.checked = true;
+                if (JSON.parse(localStorage.getItem('checkedGroceries') || '[]').includes(grocery)) {
+                    check.checked = true;
+                }
 
                 check.addEventListener('click', function() {
-                    const checkedGroceries = JSON.parse(localStorage.getItem('checkedGroceries')) || [];
-
-                    if (this.checked) {
-                        checkedGroceries.push(grocery);
-                        localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
-                        change_addOrDel_button('מחיקת מוצר');
-                    } else {
-                        const index = checkedGroceries.indexOf(grocery);
-                        if (index > -1) {
-                            if (checkedGroceries.length <= 1) {
-                                change_addOrDel_button('הוספת מוצר');
-                            }
-                            checkedGroceries.splice(index, 1);
-                            localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
-                        }
-                    }
-
-                    saveGroceriesToServer();
-                })
+                    toggleCheckedState(grocery, this.checked);
+                });
 
                 row.appendChild(check);
 
@@ -406,18 +403,24 @@
 
                 tableBody.appendChild(row);
             });
+        }
 
-            JSON.parse(localStorage.getItem('checkedGroceries')).forEach(checkedGrocery => {
-                    const checkboxes = document.querySelectorAll('.check');
-                    checkboxes.forEach(checkbox => {
-                        const row = checkbox.closest('.row');
-                        const groceryDiv = row.querySelector('.grocery');
-                        if (groceryDiv && groceryDiv.textContent === checkedGrocery) {
-                            checkbox.checked = true;
-                        }
-                    });
-                });
-            return
+        function toggleCheckedState(grocery, isChecked) {
+            const checkedGroceries = JSON.parse(localStorage.getItem('checkedGroceries')) || [];
+            if (isChecked) {
+                if (!checkedGroceries.includes(grocery)) {
+                    checkedGroceries.push(grocery);
+                }
+            } else {
+                const index = checkedGroceries.indexOf(grocery);
+                if (index > -1) {
+                    checkedGroceries.splice(index, 1);
+                }
+            }
+            
+            localStorage.setItem('checkedGroceries', JSON.stringify(checkedGroceries));
+            updateButtonState();
+            saveGroceriesToServer();
         }
 
         function addGrocery() {
@@ -425,7 +428,7 @@
             const newGroceryCategorySelected = document.getElementsByClassName("newGroceryCategory")[0];
             const newGroceryUrgent = document.getElementById("urgent-checkbox");
 
-            if (JSON.parse(localStorage.getItem('groceries')).includes(newGroceryName.value.trim())) {
+            if (JSON.parse(localStorage.getItem('groceries') || '[]').includes(newGroceryName.value.trim())) {
                 newGroceryName.classList.add('addError');
                 return;
             }
@@ -437,18 +440,18 @@
                     localStorage.setItem('groceries', JSON.stringify(groceries));
                     
                     if (newGroceryUrgent.checked) {
-                        const urgentGroceries = JSON.parse(localStorage.getItem('urgentGroceries'));
-                        urgentGroceries.push(newGroceryName.value.trim())
-                        localStorage.setItem('urgentGroceries', JSON.stringify(urgentGroceries))
+                        const urgentGroceries = JSON.parse(localStorage.getItem('urgentGroceries') || '[]');
+                        urgentGroceries.push(newGroceryName.value.trim());
+                        localStorage.setItem('urgentGroceries', JSON.stringify(urgentGroceries));
                     }
 
-                    const dataGroceries = JSON.parse(localStorage.getItem('dataGroceries'));
+                    const dataGroceries = JSON.parse(localStorage.getItem('dataGroceries') || '[]');
                     if (!dataGroceries.includes(newGroceryName.value.trim())) {
                         dataGroceries.push(newGroceryName.value.trim());
                         localStorage.setItem('dataGroceries', JSON.stringify(dataGroceries));
 
-                        const dataCategories = JSON.parse(localStorage.getItem('dataCategories'));
-                        dataCategories.push(newGroceryCategorySelected.value)
+                        const dataCategories = JSON.parse(localStorage.getItem('dataCategories') || '[]');
+                        dataCategories.push(newGroceryCategorySelected.value);
                         localStorage.setItem('dataCategories', JSON.stringify(dataCategories));
                     }
 
@@ -459,13 +462,10 @@
                     closeSetNewGrocery();
 
                     scrollToGrocery(addedItemName);
-                }
-
-                else {
+                } else {
                     if (!newGroceryName.value.trim()) {
                         newGroceryName.classList.add('addError');
                     }
-
                     if (newGroceryCategorySelected.value == 'default') {
                         newGroceryCategorySelected.classList.add('addError');
                     }
@@ -474,33 +474,31 @@
         }
 
         function delGrocery() {
-            JSON.parse(localStorage.getItem('checkedGroceries')).forEach(checkedGrocerie => {
-                const groceries = JSON.parse(localStorage.getItem('groceries')) || [];
-                const index = groceries.indexOf(checkedGrocerie);
-                if (index !== -1) {
-                    groceries.splice(index, 1);
-                    localStorage.setItem('groceries', JSON.stringify(groceries));
-                }
+            const checkedGroceries = JSON.parse(localStorage.getItem('checkedGroceries')) || [];
+            let groceries = JSON.parse(localStorage.getItem('groceries')) || [];
+            let urgentGroceries = JSON.parse(localStorage.getItem('urgentGroceries')) || [];
 
-                const urgentGroceries = JSON.parse(localStorage.getItem('urgentGroceries'));
-                const index1 = urgentGroceries.indexOf(checkedGrocerie);
-                if (index1 !== -1) {
-                    urgentGroceries.splice(index1, 1);
-                    localStorage.setItem('urgentGroceries', JSON.stringify(urgentGroceries));
-                }
-            })
+            checkedGroceries.forEach(checkedGrocery => {
+                const index = groceries.indexOf(checkedGrocery);
+                if (index !== -1) groceries.splice(index, 1);
+
+                const index1 = urgentGroceries.indexOf(checkedGrocery);
+                if (index1 !== -1) urgentGroceries.splice(index1, 1);
+            });
+
+            localStorage.setItem('groceries', JSON.stringify(groceries));
+            localStorage.setItem('urgentGroceries', JSON.stringify(urgentGroceries));
             localStorage.setItem('checkedGroceries', JSON.stringify([]));
 
             saveGroceriesToServer();
-            fetchGroceries()
-
-            change_addOrDel_button('הוספת מוצר');
+            fetchGroceries();
+            updateButtonState();
         }
 
         function change_addOrDel_button(text) {
             const btn = document.getElementsByClassName('addOrDel-button')[0];
             btn.innerHTML = text;
-            btn.onclick =  function() {text == 'הוספת מוצר' ? setNewGrocery() : delGrocery()};
+            btn.onclick = function() { text == 'הוספת מוצר' ? setNewGrocery() : delGrocery() };
         }
 
         function setNewGrocery() {
@@ -514,9 +512,9 @@
             const newGroceryUrgent = document.getElementById("urgent-checkbox");
 
             newGroceryName.value = '';
-            newGroceryName.classList.remove('addError')
+            newGroceryName.classList.remove('addError');
             newGroceryCategorySelected.value = 'default';
-            newGroceryCategorySelected.classList.remove('addError')
+            newGroceryCategorySelected.classList.remove('addError');
             newGroceryCategorySelected.disabled = false;
             newGroceryUrgent.checked = false;
         }
@@ -531,11 +529,9 @@
                 const isAUrgent = urgentGroceries.includes(a);
                 const isBUrgent = urgentGroceries.includes(b);
 
-                // תנאי 1: דחופים מופיעים ראשונים
                 if (isAUrgent && !isBUrgent) return -1;
                 if (!isAUrgent && isBUrgent) return 1;
 
-                // תנאי 2: מיון לפי סדר הקטגוריות במערך הראשי
                 const indexAInHistory = dataGroceries.indexOf(a);
                 const indexBInHistory = dataGroceries.indexOf(b);
                 
@@ -545,61 +541,47 @@
                 let weightA = categories.indexOf(catA);
                 let weightB = categories.indexOf(catB);
 
-                // אם לא נמצאה קטגוריה, נדחוף לסוף הרשימה
                 if (weightA === -1) weightA = 999;
                 if (weightB === -1) weightB = 999;
 
                 if (weightA !== weightB) {
-                    return weightA - weightB; // מיון לפי סדר הקטגוריה
+                    return weightA - weightB;
                 }
 
-                // תנאי 3: אם שניהם באותה רמת דחיפות ובאותה קטגוריה - מיון אלפביתי
                 return a.localeCompare(b, 'he');
             });
         }
 
         function moveUp() {
-            // להוזיז חלק את הדף עד הסוף למעלה
             window.scrollTo({top: 0, behavior: 'smooth'});
         }
 
         function moveDown() {
-            // להוזיז חלק את הדף עד הסוף למטה
             window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
         }
 
         function scrollToGrocery(groceryName) {
-            // ממתינים רגע קט כדי לוודא שה-HTML החדש של הרשימה (fetchGroceries) הספיק להתרנדר
             setTimeout(() => {
                 const rows = document.querySelectorAll('.row');
-                
                 for (let row of rows) {
                     const groceryDiv = row.querySelector('.grocery');
-                    
-                    console.log(groceryName)
-                    // חיפוש השורה שבה מופיע שם המוצר החדש
                     if (groceryDiv && groceryDiv.textContent === groceryName) {
-                        
-                        // 1. גלילה חלקה למיקום המוצר, כך שיופיע באמצע המסך
                         row.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         
-                        // 2. אפקט הבהוב - צביעת הרקע בצהוב וחזרה לירוק המקורי
                         const originalBg = row.style.backgroundColor;
                         row.style.transition = 'background-color 0.4s ease';
-                        row.style.backgroundColor = '#ffeb3b'; // צבע צהוב
+                        row.style.backgroundColor = '#ffeb3b';
                         
                         setTimeout(() => {
                             row.style.backgroundColor = originalBg; 
-                            // ניקוי אפקט המעבר לאחר שהסתיים
                             setTimeout(() => row.style.transition = '', 400); 
                         }, 1000);
                         
-                        break; // מצאנו את המוצר, אפשר לעצור את הלולאה
+                        break;
                     }
                 }
-            }, 100); // השהייה של 100 מילישניות
+            }, 100);
         }
-        
     </script>
 
     <script>
