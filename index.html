@@ -16,7 +16,11 @@
                 
                 try {
                     const urlWithTime = SCRIPT_URL + '?t=' + new Date().getTime();
-                    const response = await fetch(urlWithTime, { cache: 'no-store' });
+                    const response = await fetch(urlWithTime, { 
+                        method: 'GET',
+                        cache: 'no-store',
+                        redirect: 'follow' // מוודא שהדפדפן תמיד מתחיל מחדש מה-exec ומקבל הפניה טרייה
+                    });
                     const data = await response.json();
                     
                     localStorage.setItem('categories', JSON.stringify(data.categories || []));
@@ -291,7 +295,11 @@
                 if (isSavingData) return; // לא לבדוק עדכונים בזמן שמירה כדי למנוע התנגשויות מקומיות
                 try {
                     const urlWithTime = SCRIPT_URL + '?t=' + new Date().getTime();
-                    const response = await fetch(urlWithTime, { cache: 'no-store' });
+                    const response = await fetch(urlWithTime, { 
+                        method: 'GET',
+                        cache: 'no-store',
+                        redirect: 'follow' // מוודא שהדפדפן תמיד מתחיל מחדש מה-exec ומקבל הפניה טרייה
+                    });
                     const data = await response.json();
                     
                     const oldGroceries = localStorage.getItem('groceries');
@@ -342,6 +350,8 @@
             try {
                 await fetch(SCRIPT_URL, {
                     method: 'POST',
+                    cache: 'no-store',
+                    redirect: 'follow',
                     body: JSON.stringify({
                         action: 'updateAll',
                         data: currentState
